@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "request": "launch",
+      "name": "Server",
+      "presentation": {
+        "group": "Mod Development - discordlink",
+        "order": 0
+      },
+      "projectName": "discordlink",
+      "mainClass": "net.neoforged.devlaunch.Main",
+      "args": [
+        "@C:\\Users\\KaushikMosik\\Downloads\\discordlink\\build\\moddev\\serverRunProgramArgs.txt"
+      ],
+      "vmArgs": [
+        "@C:\\Users\\KaushikMosik\\Downloads\\discordlink\\build\\moddev\\serverRunVmArgs.txt",
+        "-Dfml.modFolders\u003ddiscordlink%%C:\\Users\\KaushikMosik\\Downloads\\discordlink\\bin\\main"
+      ],
+      "cwd": "${workspaceFolder}\\run",
+      "env": {},
+      "console": "internalConsole",
+      "shortenCommandLine": "none"
+    }
+  ]
+}

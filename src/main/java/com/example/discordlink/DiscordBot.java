@@ -14,7 +14,12 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,7 +34,13 @@ import java.util.regex.Pattern;
  */
 public class DiscordBot {
     /** color is an RGB int of the author's highest colored role, or -1 if none. */
-    public record IncomingMessage(String author, String content, int color, String roleName) {}
+    /** An attachment or sticker. url may be null (e.g. animated Lottie stickers can't be linked). */
+    public record Media(String label, String url, String previewUrl) {}
+
+    /** followUp = true when this only carries previews that Discord attached to an earlier message. */
+    public record IncomingMessage(String author, String content, int color, String roleName, List<Media> media, boolean followUp) {}
+
+    private record Forwarded(String author, int color, String roleName, AtomicBoolean previewed) {}
 
     private record Role(String name, int color, int position) {}
 
@@ -58,6 +69,13 @@ public class DiscordBot {
 
     private final Map<String, Map<String, Role>> guildRoles = new ConcurrentHashMap<>();
     private final AtomicBoolean commandsRegistered = new AtomicBoolean();
+    /** Recently forwarded messages, so link previews that Discord adds a moment later can be matched up. */
+    private final Map<String, Forwarded> forwarded = Collections.synchronizedMap(new LinkedHashMap<String, Forwarded>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Forwarded> eldest) {
+            return size() > 200;
+        }
+    });
 
     private volatile WebSocket socket;
     private volatile boolean running;
@@ -249,6 +267,7 @@ public class DiscordBot {
                 if (roles != null) roles.remove(d.get("role_id").getAsString());
             }
             case "MESSAGE_CREATE" -> onMessageCreate(d);
+            case "MESSAGE_UPDATE" -> onMessageUpdate(d);
             case "INTERACTION_CREATE" -> onInteraction(d);
             default -> {}
         }
@@ -295,15 +314,83 @@ public class DiscordBot {
         }
 
         String raw = str(d, "content");
-        StringBuilder content = new StringBuilder(resolveMentions(raw == null ? "" : raw, d, guildId));
+        String text = resolveMentions(raw == null ? "" : raw, d, guildId).trim();
+
+        List<Media> media = new ArrayList<>();
         if (d.has("attachments")) {
-            for (int i = 0; i < d.getAsJsonArray("attachments").size(); i++) {
-                content.append(content.isEmpty() ? "" : " ").append("[attachment]");
+            for (JsonElement e : d.getAsJsonArray("attachments")) {
+                if (media.size() >= 5) break;
+                JsonObject a = e.getAsJsonObject();
+                String url = str(a, "url");
+                if (url == null) continue;
+                String file = str(a, "filename");
+                String type = str(a, "content_type");
+                String lower = file == null ? "" : file.toLowerCase(Locale.ROOT);
+                String label;
+                if ("image/gif".equals(type) || lower.endsWith(".gif")) label = "GIF";
+                else if (type != null && type.startsWith("image/")) label = "Image";
+                else if (type != null && type.startsWith("video/")) label = "Video";
+                else if (type != null && type.startsWith("audio/")) label = "Audio";
+                else label = "File" + (file == null ? "" : ": " + file);
+                media.add(new Media(label, url, ("GIF".equals(label) || "Image".equals(label)) ? url : null));
             }
         }
-        String text = content.toString().trim();
-        if (text.isEmpty()) return;
-        onMessage.accept(new IncomingMessage(name, text, color, roleName));
+        if (d.has("sticker_items")) {
+            for (JsonElement e : d.getAsJsonArray("sticker_items")) {
+                JsonObject st = e.getAsJsonObject();
+                String stickerName = str(st, "name");
+                String id = str(st, "id");
+                int format = st.has("format_type") ? st.get("format_type").getAsInt() : 1;
+                String url = null;
+                if (id != null) {
+                    if (format == 1 || format == 2) url = "https://media.discordapp.net/stickers/" + id + ".png"; // PNG / APNG
+                    else if (format == 4) url = "https://media.discordapp.net/stickers/" + id + ".gif";           // GIF
+                    // format 3 = Lottie (JSON animation): no viewable image, show the name only
+                }
+                media.add(new Media("Sticker: " + (stickerName == null ? "sticker" : stickerName), url, url));
+            }
+        }
+        List<Media> embeds = embedMedia(d);
+        for (Media em : embeds) if (media.size() < 5) media.add(em);
+        if (text.isEmpty() && media.isEmpty()) return;
+        String msgId = str(d, "id");
+        if (msgId != null) forwarded.put(msgId, new Forwarded(name, color, roleName, new AtomicBoolean(!embeds.isEmpty())));
+        onMessage.accept(new IncomingMessage(name, text, color, roleName, media, false));
+    }
+
+    /** Discord unfurls links (Tenor/Giphy/image URLs) a moment AFTER the message is created. */
+    private void onMessageUpdate(JsonObject d) {
+        String id = str(d, "id");
+        if (id == null || !channelId.equals(str(d, "channel_id"))) return;
+        Forwarded f = forwarded.get(id);
+        if (f == null) return;
+        List<Media> media = embedMedia(d);
+        if (media.isEmpty() || !f.previewed().compareAndSet(false, true)) return;
+        onMessage.accept(new IncomingMessage(f.author(), "", f.color(), f.roleName(), media, true));
+    }
+
+    /** Image/GIF embeds. previewUrl prefers Discord's proxy URL, which is what the server is allowed to fetch. */
+    private static List<Media> embedMedia(JsonObject d) {
+        List<Media> out = new ArrayList<>();
+        if (!d.has("embeds") || !d.get("embeds").isJsonArray()) return out;
+        for (JsonElement e : d.getAsJsonArray("embeds")) {
+            if (out.size() >= 3 || !e.isJsonObject()) continue;
+            JsonObject em = e.getAsJsonObject();
+            String type = str(em, "type");
+            if (!"image".equals(type) && !"gifv".equals(type)) continue;
+            String src = imageOf(em.get("image"));
+            if (src == null) src = imageOf(em.get("thumbnail"));
+            if (src == null) continue;
+            out.add(new Media("gifv".equals(type) ? "GIF" : "Image", str(em, "url"), src));
+        }
+        return out;
+    }
+
+    private static String imageOf(JsonElement e) {
+        if (e == null || !e.isJsonObject()) return null;
+        JsonObject o = e.getAsJsonObject();
+        String proxy = str(o, "proxy_url");
+        return proxy != null ? proxy : str(o, "url");
     }
 
     /** Turns <@123>, <@&123>, <#123> and <:emoji:123> into readable text. */

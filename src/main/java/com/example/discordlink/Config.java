@@ -2,6 +2,8 @@ package com.example.discordlink;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.List;
+
 public final class Config {
     public static final ModConfigSpec SPEC;
 
@@ -13,6 +15,11 @@ public final class Config {
     public static final ModConfigSpec.BooleanValue CHAT_BRIDGE;
     public static final ModConfigSpec.BooleanValue DISCORD_TO_MC;
     public static final ModConfigSpec.BooleanValue ROLE_COLORS;
+    public static final ModConfigSpec.BooleanValue CLICKABLE_LINKS;
+    public static final ModConfigSpec.ConfigValue<String> PREVIEW_MODE;
+    public static final ModConfigSpec.IntValue PREVIEW_WIDTH;
+    public static final ModConfigSpec.IntValue PREVIEW_MAX_ROWS;
+    public static final ModConfigSpec.IntValue MAX_PREVIEWS;
     public static final ModConfigSpec.BooleanValue SLASH_COMMANDS;
     public static final ModConfigSpec.BooleanValue JOIN_LEAVE;
     public static final ModConfigSpec.BooleanValue DEATHS;
@@ -51,6 +58,20 @@ public final class Config {
         DISCORD_TO_MC = b.comment("Show Discord messages in Minecraft chat").define("discordToMinecraft", true);
         ROLE_COLORS = b.comment("Color Discord names in Minecraft with the member's highest colored role (hover shows the role)")
                 .define("roleColors", true);
+        CLICKABLE_LINKS = b.comment("Show links, GIFs, images and stickers from Discord as clickable [GIF] / [Image] / [Sticker: name] in Minecraft chat")
+                .define("clickableLinks", true);
+        PREVIEW_MODE = b.comment(
+                "How GIFs, images and stickers from Discord are shown in Minecraft chat:",
+                "  PIXEL     = drawn in chat as colored blocks. Works for every player, no mods. Low-res, GIFs show first frame only.",
+                "  CHATIMAGE = send [[CICode,...]] so players with the ChatImage client mod see the real image. Others see the raw code.",
+                "  LINK      = just a clickable [GIF]/[Image] label")
+                .defineInList("previewMode", "PIXEL", List.of("PIXEL", "CHATIMAGE", "LINK"));
+        PREVIEW_WIDTH = b.comment("PIXEL mode: preview width in characters (wider = sharper but players need a wide chat window)")
+                .defineInRange("previewWidth", 32, 8, 64);
+        PREVIEW_MAX_ROWS = b.comment("PIXEL mode: maximum preview height in chat lines")
+                .defineInRange("previewMaxRows", 20, 4, 32);
+        MAX_PREVIEWS = b.comment("Maximum number of previews per Discord message")
+                .defineInRange("maxPreviews", 2, 1, 4);
         SLASH_COMMANDS = b.comment("Register and answer /players and /status slash commands")
                 .define("slashCommands", true);
         JOIN_LEAVE = b.comment("Announce player joins/leaves").define("joinLeave", true);

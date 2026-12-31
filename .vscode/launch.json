@@ -12,11 +12,11 @@
       "projectName": "discordlink",
       "mainClass": "net.neoforged.devlaunch.Main",
       "args": [
-        "@C:\\Users\\KaushikMosik\\Downloads\\discordlink\\build\\moddev\\serverRunProgramArgs.txt"
+        "@C:\\Users\\KaushikMosik\\Desktop\\discordlink\\build\\moddev\\serverRunProgramArgs.txt"
       ],
       "vmArgs": [
-        "@C:\\Users\\KaushikMosik\\Downloads\\discordlink\\build\\moddev\\serverRunVmArgs.txt",
-        "-Dfml.modFolders\u003ddiscordlink%%C:\\Users\\KaushikMosik\\Downloads\\discordlink\\bin\\main"
+        "@C:\\Users\\KaushikMosik\\Desktop\\discordlink\\build\\moddev\\serverRunVmArgs.txt",
+        "-Dfml.modFolders\u003ddiscordlink%%C:\\Users\\KaushikMosik\\Desktop\\discordlink\\bin\\main"
       ],
       "cwd": "${workspaceFolder}\\run",
       "env": {},
